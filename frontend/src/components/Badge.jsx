@@ -13,10 +13,15 @@ export function Badge({ kind, value }) {
   return <span className={`badge badge-${kind} badge-${toClassName(value)}`}>{value || '-'}</span>;
 }
 
+// The error text is shown, not hidden in a tooltip: the operator needs to
+// know whether a retry makes sense (a 503 does, a bad Notion database id does not).
 export function SyncBadge({ label, status, error }) {
   return (
-    <span className={`sync sync-${toClassName(status)}`} title={error || ''}>
-      {label}: {SYNC_LABELS[status] || status}
-    </span>
+    <div>
+      <span className={`sync sync-${toClassName(status)}`}>
+        {label}: {SYNC_LABELS[status] || status}
+      </span>
+      {status === 'failed' && error && <div className="sync-error">{error}</div>}
+    </div>
   );
 }

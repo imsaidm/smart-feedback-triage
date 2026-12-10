@@ -32,7 +32,7 @@ h2 { font-size: 1rem; margin: 0 0 12px; }
 .error-banner { background: #fdecea; color: var(--critical); border: 1px solid #f5c2bd; border-radius: 8px; padding: 10px 14px; }
 
 .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-self: start; }
 .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; border-top: 4px solid var(--accent); }
 .stat-alert { border-top-color: var(--critical); }
 .stat-warn { border-top-color: var(--medium); }
@@ -75,6 +75,7 @@ td { border-bottom: 1px solid var(--border); padding: 10px 8px; vertical-align: 
 .sync { font-size: 0.78rem; padding: 2px 6px; border-radius: 4px; background: #eef0f3; color: var(--muted); white-space: nowrap; }
 .sync-synced { background: #e6f4ea; color: var(--ok); }
 .sync-failed { background: #fdecea; color: var(--fail); }
+.sync-error { margin-top: 2px; font-size: 0.72rem; color: var(--fail); max-width: 220px; overflow-wrap: anywhere; }
 .sync-pending { background: #fff4e0; color: var(--medium); }
 .retry { margin-top: 6px; padding: 4px 10px; font-size: 0.8rem; }
 .link-button { background: none; color: var(--accent); padding: 0; font-size: inherit; text-decoration: underline; }

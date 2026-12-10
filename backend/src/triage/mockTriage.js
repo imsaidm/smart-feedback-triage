@@ -11,9 +11,9 @@ const RULES = Object.freeze({
     { value: 'Bug/Technical Issue', words: ['tidak bisa', 'gak bisa', 'nggak bisa', 'gagal'] },
     { value: 'Feature Request', words: ['fitur', 'tambah', 'saran', 'usul', 'request', 'feature', 'semoga ada'] },
   ],
-  negative: ['kecewa', 'marah', 'parah', 'buruk', 'jelek', 'selalu', 'kesal', 'tidak bisa', 'gagal', 'force close', '!'],
+  negative: ['kecewa', 'marah', 'parah', 'buruk', 'jelek', 'selalu', 'kesal', 'tidak bisa', 'gagal', 'force close', 'error', 'hilang', 'terpotong', 'belum masuk', 'tidak bertambah', 'segera'],
   positive: ['terima kasih', 'makasih', 'mantap', 'bagus', 'puas', 'suka', 'keren'],
-  critical: ['tidak bisa bayar', 'saldo terpotong', 'terpotong dua kali', 'uang hilang', 'dipotong dua kali', 'semua user', 'tidak bisa login', 'data hilang'],
+  critical: ['tidak bisa bayar', 'saldo terpotong', 'terpotong dua kali', 'uang hilang', 'dipotong dua kali', 'semua user', 'semua pengguna', 'data hilang'],
   high: ['force close', 'crash', 'tombol bayar', 'gagal bayar', 'error', 'selalu', 'tidak bisa'],
 });
 

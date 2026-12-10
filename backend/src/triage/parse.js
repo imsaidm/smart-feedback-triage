@@ -43,7 +43,8 @@ function matchEnum(value, allowed, aliases = {}) {
   const needle = value.trim().toLowerCase();
   const exact = allowed.find((option) => option.toLowerCase() === needle);
   if (exact) return exact;
-  return aliases[needle] ?? null;
+  // Object.hasOwn: an answer like "constructor" must not match Object.prototype.
+  return Object.hasOwn(aliases, needle) ? aliases[needle] : null;
 }
 
 const CATEGORY_ALIASES = Object.freeze({
@@ -64,12 +65,10 @@ const URGENCY_ALIASES = Object.freeze({
 
 function cleanSummary(value) {
   if (typeof value !== 'string' || value.trim() === '') return null;
-  const sentences = value.trim().replace(/\s+/g, ' ').match(/[^.!?]+[.!?]*/g) ?? [];
-  const firstTwo = sentences
-    .slice(0, MAX_SUMMARY_SENTENCES)
-    .map((sentence) => sentence.trim())
-    .join(' ');
-  return firstTwo.slice(0, MAX_SUMMARY_LENGTH);
+  // A sentence ends at . ! or ? followed by a space, so "Rp 50.000" or
+  // "versi 2.1" are not cut in the middle.
+  const sentences = value.trim().replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/);
+  return sentences.slice(0, MAX_SUMMARY_SENTENCES).join(' ').slice(0, MAX_SUMMARY_LENGTH);
 }
 
 /**

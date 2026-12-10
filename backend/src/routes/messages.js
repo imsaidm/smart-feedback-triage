@@ -7,6 +7,13 @@ function parseId(raw) {
   return Number.isInteger(id) && id > 0 && String(id) === String(raw) ? id : null;
 }
 
+// raw_payload is kept for audits only; API answers never include it.
+const toPublic = (row) => {
+  if (!row) return row;
+  const { raw_payload: _raw, ...rest } = row;
+  return rest;
+};
+
 // Wraps async handlers so a thrown error reaches the error middleware.
 const asyncRoute = (handler) => (req, res, next) => handler(req, res, next).catch(next);
 
@@ -34,7 +41,7 @@ function createMessagesRouter({ repo, pipeline }) {
 
     const updated = await pipeline.overrideCategory(id, result.data.category);
     if (!updated) return res.status(404).json({ success: false, error: 'Message not found' });
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: toPublic(updated) });
   }));
 
   router.post('/messages/:id/retry-sync', asyncRoute(async (req, res) => {
@@ -46,7 +53,7 @@ function createMessagesRouter({ repo, pipeline }) {
     if (error === 'not_escalated') {
       return res.status(409).json({ success: false, error: 'Only High/Critical messages are synced to Notion and WhatsApp' });
     }
-    return res.json({ success: true, data: message });
+    return res.json({ success: true, data: toPublic(message) });
   }));
 
   router.post('/messages/:id/reprocess', asyncRoute(async (req, res) => {
@@ -55,7 +62,7 @@ function createMessagesRouter({ repo, pipeline }) {
 
     const updated = await pipeline.reprocess(id);
     if (!updated) return res.status(404).json({ success: false, error: 'Message not found' });
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: toPublic(updated) });
   }));
 
   return router;

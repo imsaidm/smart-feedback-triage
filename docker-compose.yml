@@ -3,15 +3,18 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-triage}
+      # Demo default. Set POSTGRES_PASSWORD in .env for anything shared.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-triage}
       POSTGRES_DB: ${POSTGRES_DB:-triage}
     volumes:
       - db-data:/var/lib/postgresql/data
+    # No ports: only the backend talks to the database, over the compose network.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-triage} -d ${POSTGRES_DB:-triage}"]
       interval: 3s
       timeout: 3s
       retries: 20
+    restart: unless-stopped
 
   backend:
     build: ./backend
@@ -21,18 +24,47 @@ services:
     environment:
       PORT: 4000
       DATABASE_URL: postgres://${POSTGRES_USER:-triage}:${POSTGRES_PASSWORD:-triage}@db:5432/${POSTGRES_DB:-triage}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      # Lets `MOCK_FAILURE_RATE=1 docker compose up -d backend` demo failed syncs.
+      MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0.2}
     depends_on:
       db:
         condition: service_healthy
+    # Published on this machine only, for curl and tests. The dashboard goes through nginx.
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
 
   frontend:
     build: ./frontend
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "8080:80"
+      - "8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
 
 volumes:
   db-data:

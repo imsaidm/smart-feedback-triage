@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchMessages, fetchMetrics, overrideCategory, reprocessMessage, retrySync, URGENCIES } from './api.js';
 import MetricsOverview from './components/MetricsOverview.jsx';
 import IncidentTable from './components/IncidentTable.jsx';
@@ -13,15 +13,22 @@ export default function App() {
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
 
+  // Polling and filter changes can overlap; only the newest request may update the screen,
+  // so a slow answer for an old filter never replaces the rows of the current one.
+  const latestRequest = useRef(0);
+
   const load = useCallback(async () => {
+    latestRequest.current += 1;
+    const requestId = latestRequest.current;
     try {
       const [nextMetrics, nextRows] = await Promise.all([fetchMetrics(), fetchMessages(urgency)]);
+      if (requestId !== latestRequest.current) return;
       setMetrics(nextMetrics);
       setRows(nextRows);
       setError(null);
       setLastUpdated(new Date());
     } catch (err) {
-      setError(err.message);
+      if (requestId === latestRequest.current) setError(err.message);
     }
   }, [urgency]);
 

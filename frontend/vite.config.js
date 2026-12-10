@@ -10,4 +10,7 @@ export default defineConfig({
       '/api': process.env.VITE_API_PROXY || 'http://localhost:4000',
     },
   },
+  test: {
+    environment: 'jsdom',
+  },
 });

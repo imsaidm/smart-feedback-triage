@@ -1,5 +1,6 @@
 const request = require('supertest');
-const { buildSystem, validPayload } = require('./helpers');
+const { buildSystem, validPayload, silentLogger } = require('./helpers');
+const { createApp } = require('../backend/src/app');
 
 describe('POST /api/webhooks/incoming-message', () => {
   test('accepts a valid payload, stores the raw message and answers 202', async () => {
@@ -36,6 +37,24 @@ describe('POST /api/webhooks/incoming-message', () => {
 
     expect(res.status).toBe(422);
     expect(res.body.details.map((d) => d.field)).toContain(field);
+  });
+
+  test('accepts a WhatsApp-style number without "+" and stores it in E.164', async () => {
+    const { app, repo } = buildSystem();
+
+    const res = await request(app).post('/api/webhooks/incoming-message').send(validPayload({ sender_phone: '6281234567890' }));
+
+    expect(res.status).toBe(202);
+    expect((await repo.findById(res.body.data.id)).sender_phone).toBe('+6281234567890');
+  });
+
+  test('rejects a body that is not an object, with a clear message', async () => {
+    const { app } = buildSystem();
+
+    const res = await request(app).post('/api/webhooks/incoming-message').send([validPayload()]);
+
+    expect(res.status).toBe(422);
+    expect(res.body.details[0].field).toBe('(root)');
   });
 
   test('accepts extra provider fields and keeps the body exactly as received', async () => {
@@ -88,5 +107,17 @@ describe('POST /api/webhooks/incoming-message', () => {
     expect(res.status).toBe(200);
     expect(res.body.duplicate).toBe(true);
     expect(triageMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test('rate limits a caller that floods the webhook', async () => {
+    const { repo, pipeline } = buildSystem();
+    const app = createApp({ repo, pipeline, rateLimits: { webhookPerMinute: 2, actionsPerMinute: 2 }, logger: silentLogger });
+    const send = (id) => request(app).post('/api/webhooks/incoming-message').send(validPayload({ message_id: id }));
+
+    const statuses = [(await send('A')).status, (await send('B')).status, (await send('C')).status];
+
+    expect(statuses).toEqual([202, 202, 429]);
+    // Dashboard reads are not limited.
+    expect((await request(app).get('/api/messages')).status).toBe(200);
   });
 });

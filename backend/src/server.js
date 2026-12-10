@@ -23,7 +23,18 @@ async function migrateWithWait(repo) {
   }
 }
 
+// Refuse unsafe production setups instead of only warning about them.
+function checkConfig() {
+  const sendsRealWhatsApp = Boolean(config.integrations.whatsappToken && config.integrations.whatsappPhoneNumberId);
+  if (sendsRealWhatsApp && !config.webhookSecret) {
+    throw new Error('WEBHOOK_SECRET must be set when the real WhatsApp API is used: otherwise anyone could make the bot message any number');
+  }
+  if (!config.webhookSecret) console.warn('[server] WEBHOOK_SECRET is empty: the webhook accepts any caller (fine for a local demo only)');
+}
+
 async function main() {
+  checkConfig();
+  const bootTime = new Date();
   const repo = createPgMessageRepo(config.databaseUrl);
   await migrateWithWait(repo);
 
@@ -40,7 +51,13 @@ async function main() {
     retryOptions,
   });
 
-  const app = createApp({ repo, pipeline, corsOrigin: config.corsOrigin, webhookSecret: config.webhookSecret });
+  const app = createApp({
+    repo,
+    pipeline,
+    corsOrigin: config.corsOrigin,
+    webhookSecret: config.webhookSecret,
+    rateLimits: config.rateLimits,
+  });
   const server = app.listen(config.port, () => {
     const mode = config.llm.apiKey ? `LLM (${config.llm.model})` : 'mock triage (no LLM_API_KEY)';
     console.info(`[server] listening on :${config.port}, using ${mode}`);
@@ -48,11 +65,23 @@ async function main() {
 
   // Background work lives in memory, so finish anything a restart cut off.
   pipeline
-    .resumeUnfinished()
+    .resumeUnfinished(bootTime)
     .then((count) => count && console.info(`[server] resumed ${count} unfinished message(s)`))
     .catch((error) => console.error('[server] resuming unfinished messages failed', error));
 
+  // If the LLM was down, messages got a "Medium" fallback. Try them again
+  // regularly so a Critical complaint is escalated once the LLM is back.
+  const retryTimer = config.llm.retryIntervalMs > 0
+    ? setInterval(() => {
+      pipeline
+        .retryFailedTriage()
+        .then(({ checked, recovered }) => checked && console.info(`[server] re-triage: ${recovered}/${checked} recovered`))
+        .catch((error) => console.error('[server] re-triage failed', error));
+    }, config.llm.retryIntervalMs)
+    : null;
+
   const shutdown = () => {
+    if (retryTimer) clearInterval(retryTimer);
     server.close(() => repo.close().finally(() => process.exit(0)));
   };
   process.on('SIGTERM', shutdown);

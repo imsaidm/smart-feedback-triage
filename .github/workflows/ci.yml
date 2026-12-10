@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend tests (Jest + PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - run: npm ci --prefix backend
+      - run: npm ci
+      - run: npm run test:coverage
+
+  frontend:
+    name: Frontend tests + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: docker compose up -d --build --wait
+      - name: Send a webhook through nginx and check it gets escalated
+        run: |
+          curl -fsS -X POST http://localhost:8080/api/webhooks/incoming-message \
+            -H 'Content-Type: application/json' \
+            -d '{"message_id":"CI-1","sender_phone":"+6281234567890","customer_name":"CI","message_text":"Aplikasi force close saat klik tombol bayar","timestamp":"2026-11-30T10:00:00Z"}'
+          for i in $(seq 1 20); do
+            body=$(curl -fsS 'http://localhost:8080/api/messages?urgency=High')
+            echo "$body" | grep -q '"triage_status":"done"' && echo "$body" && exit 0
+            sleep 1
+          done
+          echo "message was not triaged"; docker compose logs backend; exit 1
+      - if: always()
+        run: docker compose down -v

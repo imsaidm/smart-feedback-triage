@@ -13,6 +13,15 @@ describe('parseTriageOutput', () => {
     expect(triage).toEqual({ category: 'Billing', sentiment: 'Negative', urgency: 'Critical', summary: 'Saldo terpotong dua kali. Cek transaksi.' });
   });
 
+  test('does not accept names of built-in object properties as values', () => {
+    const raw = '{"category":"constructor","sentiment":"toString","urgency":"__proto__","summary":"x."}';
+
+    const { triage, valid } = parseTriageOutput(raw);
+
+    expect(valid).toBe(false);
+    expect(triage).toMatchObject({ category: 'General Inquiry', sentiment: 'Neutral', urgency: 'Medium' });
+  });
+
   test('reads JSON wrapped in a markdown fence with extra text around it', () => {
     const raw = 'Berikut hasilnya:\n```json\n{"category":"bug","sentiment":"negative","urgency":"HIGH","summary":"App force close."}\n```\nSemoga membantu.';
 
@@ -51,6 +60,15 @@ describe('parseTriageOutput', () => {
     expect(parseTriageOutput(raw).triage.summary).toBe('Satu. Dua.');
   });
 
+  test('does not cut numbers like Rp 50.000 or versi 2.1 when counting sentences', () => {
+    const raw = JSON.stringify({
+      category: 'Billing', sentiment: 'Negative', urgency: 'Critical',
+      summary: 'Saldo Rp 50.000 terpotong dua kali di versi 2.1. Perlu refund segera! Kalimat ketiga dibuang.',
+    });
+
+    expect(parseTriageOutput(raw).triage.summary).toBe('Saldo Rp 50.000 terpotong dua kali di versi 2.1. Perlu refund segera!');
+  });
+
   test.each([null, undefined, 42, '[]', '{"category": }'])('never throws on %p', (raw) => {
     expect(() => parseTriageOutput(raw)).not.toThrow();
     expect(parseTriageOutput(raw).triage).toEqual(FALLBACK_TRIAGE);
@@ -84,5 +102,19 @@ describe('createTriageService', () => {
     expect(triage.category).toBe('Bug/Technical Issue');
     expect(triage.urgency).toBe('High');
     expect(triage.sentiment).toBe('Negative');
+  });
+
+  test.each([
+    ['Saldo saya terpotong dua kali padahal transaksi gagal', 'Billing', 'Critical', 'Negative'],
+    ['Tidak bisa login dari tadi pagi', 'Bug/Technical Issue', 'High', 'Negative'],
+    ['Semua pengguna di kantor tidak bisa login', 'Bug/Technical Issue', 'Critical', 'Negative'],
+    ['Tolong tambah fitur dark mode, terima kasih!', 'Feature Request', 'Low', 'Positive'],
+    ['Tagihan bulan ini kok beda ya?', 'Billing', 'Medium', 'Neutral'],
+    ['Uang hilang setelah top up, saldo tidak bertambah!', 'Billing', 'Critical', 'Negative'],
+    ['Jam operasional CS sampai jam berapa?', 'General Inquiry', 'Low', 'Neutral'],
+  ])('mock triage: "%s" -> %s / %s / %s', async (text, category, urgency, sentiment) => {
+    const { triage } = parseTriageOutput(await mockTriage(text));
+
+    expect(triage).toMatchObject({ category, urgency, sentiment });
   });
 });

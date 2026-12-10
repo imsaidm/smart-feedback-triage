@@ -52,25 +52,43 @@ function createMemoryMessageRepo() {
     return rows.find((row) => row.id === Number(id)) ?? null;
   }
 
+  // Same shape as the Postgres list and update results: no raw_payload.
+  const withoutRaw = ({ raw_payload: _raw, ...rest }) => rest;
+
   async function list({ urgency, limit = 100 } = {}) {
     return rows
       .filter((row) => !urgency || row.urgency === urgency)
-      .slice()
-      .reverse()
-      .slice(0, limit);
+      // Newest customer message first, like the Postgres ORDER BY sent_at DESC, id DESC.
+      .toSorted((a, b) => new Date(b.sent_at) - new Date(a.sent_at) || b.id - a.id)
+      .slice(0, limit)
+      .map(withoutRaw);
   }
 
-  async function update(id, patch) {
-    const current = await findById(id);
+  function runUpdate(id, patch, { keepOverriddenCategory = false } = {}) {
+    const current = rows.find((row) => row.id === Number(id));
     if (!current) return null;
     const allowed = Object.fromEntries(Object.entries(patch).filter(([key]) => UPDATABLE_COLUMNS.includes(key)));
-    const updated = Object.freeze({ ...current, ...allowed, updated_at: new Date().toISOString() });
+    const keepCategory = keepOverriddenCategory && current.category_overridden;
+    const updated = Object.freeze({
+      ...current,
+      ...allowed,
+      ...(keepCategory ? { category: current.category } : {}),
+      updated_at: new Date().toISOString(),
+    });
     rows = rows.map((row) => (row.id === current.id ? updated : row));
-    return updated;
+    return withoutRaw(updated);
   }
 
-  async function findUnfinished() {
-    return rows.filter((row) => [row.triage_status, row.notion_status, row.whatsapp_status].includes('pending'));
+  const update = async (id, patch) => runUpdate(id, patch);
+  const applyTriage = async (id, patch) => runUpdate(id, patch, { keepOverriddenCategory: true });
+
+  async function findUnfinished(before = new Date()) {
+    return rows.filter((row) => [row.triage_status, row.notion_status, row.whatsapp_status].includes('pending')
+      && new Date(row.updated_at) <= before);
+  }
+
+  async function findNeedingRetriage({ limit = 20 } = {}) {
+    return rows.filter((row) => row.triage_source === 'fallback' || row.triage_status === 'failed').slice(0, limit);
   }
 
   async function metrics() {
@@ -93,8 +111,10 @@ function createMemoryMessageRepo() {
     insertIfNew,
     findById,
     findUnfinished,
+    findNeedingRetriage,
     list,
     update,
+    applyTriage,
     metrics,
     ping: async () => {},
     close: async () => {},

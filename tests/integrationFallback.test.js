@@ -207,3 +207,85 @@ describe('dashboard actions', () => {
     expect(bad.status).toBe(400);
   });
 });
+
+describe('recovery and overlapping runs', () => {
+  const critical = { category: 'Billing', sentiment: 'Negative', urgency: 'Critical', summary: 'Saldo terpotong.' };
+
+  test('a crash right after triage leaves a "pending" mark, so the restart still escalates', async () => {
+    const system = buildSystem({ triageMessage: async () => ({ triage: critical, source: 'llm', problems: [] }) });
+    const { message } = await system.repo.insertIfNew(validPayload());
+    // Simulate the process dying after the triage result was saved, before any sync started.
+    const dying = require('../backend/src/services/pipeline').createPipeline({
+      repo: { ...system.repo, update: async () => { throw new Error('process killed'); } },
+      triageMessage: async () => ({ triage: critical, source: 'llm', problems: [] }),
+      createIncident: async () => ({ ticketId: 'T' }),
+      sendAutoReply: async () => ({ providerMessageId: 'W' }),
+      retryOptions: fastRetry,
+      logger: { warn() {}, error() {}, info() {} },
+    });
+    await dying.processMessage(message.id);
+    expect(await system.repo.findById(message.id)).toMatchObject({ urgency: 'Critical', notion_status: 'pending', whatsapp_status: 'pending' });
+
+    const resumed = await system.pipeline.resumeUnfinished();
+
+    expect(resumed).toBe(1);
+    expect(await system.repo.findById(message.id)).toMatchObject({ notion_status: 'synced', whatsapp_status: 'synced' });
+  });
+
+  test('"Analisis ulang" clicked while the message is still being processed does not run triage twice', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const triageMessage = jest.fn(async () => { await gate; return { triage: critical, source: 'llm', problems: [] }; });
+    const sendAutoReply = jest.fn(async () => ({ providerMessageId: 'W' }));
+    const system = buildSystem({ triageMessage, sendAutoReply });
+    const { message } = await system.repo.insertIfNew(validPayload());
+
+    const first = system.pipeline.processMessage(message.id);
+    const second = system.pipeline.reprocess(message.id);
+    release();
+    await Promise.all([first, second]);
+
+    expect(triageMessage).toHaveBeenCalledTimes(1);
+    expect(sendAutoReply).toHaveBeenCalledTimes(1);
+  });
+
+  test('messages that got the fallback are analysed again automatically once the LLM is back', async () => {
+    let llmUp = false;
+    const triageMessage = async () => (llmUp
+      ? { triage: critical, source: 'llm', problems: [] }
+      : { triage: { category: 'General Inquiry', sentiment: 'Neutral', urgency: 'Medium', summary: 'Cek manual.' }, source: 'fallback', problems: ['down'] });
+    const system = buildSystem({ triageMessage });
+    await storeAndProcess(system);
+
+    expect(await system.pipeline.retryFailedTriage()).toEqual({ checked: 1, recovered: 0 });
+    llmUp = true;
+    expect(await system.pipeline.retryFailedTriage()).toEqual({ checked: 1, recovered: 1 });
+
+    const [row] = await system.repo.list();
+    expect(row).toMatchObject({ urgency: 'Critical', triage_source: 'llm', whatsapp_status: 'synced' });
+    expect(await system.pipeline.retryFailedTriage()).toEqual({ checked: 0, recovered: 0 });
+  });
+
+  test('a re-analysis that lowers urgency clears a failed sync instead of leaving it counted', async () => {
+    let urgency = 'High';
+    const triageMessage = async () => ({ triage: { ...critical, urgency }, source: 'llm', problems: [] });
+    const system = buildSystem({ triageMessage, createIncident: jest.fn(async () => { throw serverError('notion', 400); }) });
+    const first = await storeAndProcess(system);
+    expect(first.notion_status).toBe('failed');
+
+    urgency = 'Low';
+    const res = await request(system.app).post(`/api/messages/${first.id}/reprocess`);
+
+    expect(res.body.data).toMatchObject({ urgency: 'Low', notion_status: 'not_required', whatsapp_status: 'synced' });
+    expect(res.body.data).not.toHaveProperty('raw_payload');
+    expect((await request(system.app).get('/api/metrics')).body.data.sync_failed).toBe(0);
+  });
+
+  test('restart recovery skips messages that arrived after the server started', async () => {
+    const system = buildSystem();
+    const bootTime = new Date(Date.now() - 60_000);
+    await system.repo.insertIfNew(validPayload());
+
+    expect(await system.pipeline.resumeUnfinished(bootTime)).toBe(0);
+  });
+});

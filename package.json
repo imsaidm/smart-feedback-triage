@@ -9,11 +9,20 @@
   },
   "jest": {
     "testEnvironment": "node",
-    "roots": ["<rootDir>/tests"],
-    "collectCoverageFrom": ["backend/src/**/*.js", "!backend/src/server.js", "!backend/src/repo/pgMessageRepo.js"]
+    "roots": [
+      "<rootDir>/tests"
+    ],
+    "collectCoverageFrom": [
+      "backend/src/**/*.js",
+      "!backend/src/server.js"
+    ]
   },
   "devDependencies": {
-    "jest": "^29.7.0",
-    "supertest": "^7.0.0"
+    "jest": "^30.5.2",
+    "supertest": "^7.3.2"
+  },
+  "overrides": {
+    "glob": "^15.0.3",
+    "minimatch": "^11.0.12"
   }
 }

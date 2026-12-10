@@ -1,4 +1,4 @@
-const { fetchJson } = require('./httpError');
+const { fetchJson, ExternalServiceError } = require('./httpError');
 const { maybeFailMock } = require('./mockFailure');
 
 function buildAutoReply(message) {
@@ -15,10 +15,13 @@ function toWhatsAppNumber(phone) {
 }
 
 function createRealWhatsAppClient(cfg) {
+  const baseUrl = (cfg.whatsappBaseUrl || 'https://graph.facebook.com/v21.0').replace(/\/$/, '');
   return async function sendAutoReply(message) {
+    // A free-form text reply is allowed because the customer wrote to us in
+    // the last 24 hours (WhatsApp's customer service window).
     const body = await fetchJson(
       'whatsapp',
-      `https://graph.facebook.com/v21.0/${cfg.whatsappPhoneNumberId}/messages`,
+      `${baseUrl}/${cfg.whatsappPhoneNumberId}/messages`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.whatsappToken}` },
@@ -31,7 +34,12 @@ function createRealWhatsAppClient(cfg) {
       },
       cfg.timeoutMs
     );
-    return { providerMessageId: body?.messages?.[0]?.id ?? null };
+    const providerMessageId = body?.messages?.[0]?.id;
+    // A 200 without a message id means WhatsApp did not accept the message.
+    if (!providerMessageId) {
+      throw new ExternalServiceError('whatsapp response has no message id', { service: 'whatsapp', retryable: false });
+    }
+    return { providerMessageId };
   };
 }
 
@@ -51,4 +59,4 @@ function createWhatsAppClient(cfg) {
   return isReal ? createRealWhatsAppClient(cfg) : createMockWhatsAppClient(cfg);
 }
 
-module.exports = { createWhatsAppClient, createMockWhatsAppClient, buildAutoReply };
+module.exports = { createWhatsAppClient, createMockWhatsAppClient, buildAutoReply, toWhatsAppNumber };
