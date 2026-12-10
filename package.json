@@ -1,0 +1,19 @@
+{
+  "name": "smart-feedback-triage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Customer Feedback & Incident Triage System (technical study case)",
+  "scripts": {
+    "test": "jest",
+    "test:coverage": "jest --coverage"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "roots": ["<rootDir>/tests"],
+    "collectCoverageFrom": ["backend/src/**/*.js", "!backend/src/server.js", "!backend/src/repo/pgMessageRepo.js"]
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "supertest": "^7.0.0"
+  }
+}
